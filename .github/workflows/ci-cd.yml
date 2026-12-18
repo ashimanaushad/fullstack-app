@@ -1,1 +1,73 @@
 
+
+name: Todo App CI-CD
+
+on:
+  push:
+    branches:
+      - main
+
+jobs:
+
+  build-and-push:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout source code
+        uses: actions/checkout@v4
+
+      - name: Login to Docker Hub
+        uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: Build and push backend
+        uses: docker/build-push-action@v6
+        with:
+          context: ./backend
+          push: true
+          tags: swathisgit/todoapp-backend:latest
+
+      - name: Build and push frontend
+        uses: docker/build-push-action@v6
+        with:
+          context: ./frontend
+          push: true
+          tags: swathisgit/todoapp-frontend:latest
+
+  deploy:
+    needs: build-and-push
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Deploy to EC2
+        uses: appleboy/ssh-action@v1.2.2
+        env:
+          MONGO_URI: ${{ secrets.MONGO_URI }}
+        with:
+          host: ${{ secrets.EC2_HOST }}
+          username: ${{ secrets.EC2_USERNAME }}
+          key: ${{ secrets.EC2_SSH_KEY }}
+          envs: MONGO_URI
+          script: |
+            sudo docker pull swathisgit/todoapp-backend:latest
+            sudo docker pull swathisgit/todoapp-frontend:latest
+
+            sudo docker rm -f todoapp-backendcontainer
+            sudo docker rm -f todoapp-frontendcontainer
+
+            sudo docker run -d \
+              --name todoapp-backendcontainer \
+              --network todoapp-network \
+              -p 5001:5000 \
+              -e MONGO_URI="$MONGO_URI" \
+              swathisgit/todoapp-backend:latest
+
+            sudo docker run -d \
+              --name todoapp-frontendcontainer \
+              --network todoapp-network \
+              -p 80:80 \
+              swathisgit/todoapp-frontend:latest
+
+            sudo docker ps
